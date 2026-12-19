@@ -31,7 +31,7 @@
   .hud-btn {
     background: rgba(57, 197, 187, 0.1);
     border: 1px solid var(--miku); color: var(--miku);
-    padding: 6px 12px; font-family: inherit; font-size: 11px;
+    padding: 6px 10px; font-family: inherit; font-size: 11px;
     cursor: pointer; letter-spacing: 1px;
   }
   .hud-btn:hover { background: var(--miku); color: #050a0c; }
@@ -101,11 +101,9 @@
   }
 
   /* Voice Vault Panel */
-  .vault-toggle {
-    position: absolute; bottom: 22px; left: 22px;
-  }
+  .vault-toggle { position: absolute; bottom: 22px; left: 22px; }
   .vault {
-    position: absolute; bottom: 64px; left: 22px; width: 320px; max-height: 340px;
+    position: absolute; bottom: 64px; left: 22px; width: 340px; max-height: 360px;
     background: rgba(5, 14, 18, 0.96); border: 1px solid var(--miku);
     box-shadow: 0 0 20px var(--miku-glow); padding: 14px;
     display: none; flex-direction: column; gap: 10px; overflow-y: auto;
@@ -119,7 +117,7 @@
     padding: 6px 8px; border: 1px solid rgba(57,197,187,0.25); font-size: 12px; gap: 6px;
   }
   .voice-item.selected { border-color: var(--pink); background: rgba(225,40,133,0.12); }
-  .voice-actions { display: flex; gap: 4px; }
+  .voice-actions { display: flex; gap: 4px; flex-shrink: 0; }
 </style>
 </head>
 <body>
@@ -147,6 +145,8 @@
     <div class="rec-row">
       <input id="voiceName" type="text" placeholder="Voice name..." />
       <button class="hud-btn" id="recBtn">REC</button>
+      <button class="hud-btn" id="uploadBtn">UPLOAD</button>
+      <input id="fileInput" type="file" accept="audio/*" style="display:none;" />
     </div>
     <div id="voiceList"></div>
   </div>
@@ -166,12 +166,14 @@
   const vaultBtn = document.getElementById("vaultBtn");
   const vault = document.getElementById("vault");
   const recBtn = document.getElementById("recBtn");
+  const uploadBtn = document.getElementById("uploadBtn");
+  const fileInput = document.getElementById("fileInput");
   const voiceNameInput = document.getElementById("voiceName");
   const voiceList = document.getElementById("voiceList");
 
   let activeVoiceId = "miku-default";
+  let currentAudio = null;
 
-  // Preload browser speech voices
   if (window.speechSynthesis) {
     window.speechSynthesis.getVoices();
     window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
@@ -189,6 +191,7 @@
 
   function speak(text) {
     if (!window.speechSynthesis) return;
+    if (currentAudio) { currentAudio.pause(); currentAudio = null; }
     window.speechSynthesis.cancel();
     const utter = new SpeechSynthesisUtterance(text);
     const voices = window.speechSynthesis.getVoices();
@@ -277,6 +280,7 @@
   vaultBtn.onclick = () => vault.classList.toggle("open");
 
   let db;
+  const voiceCache = {}; // stores blobs by id for clean playback
   const req = indexedDB.open("MikuVoiceVault", 1);
   req.onupgradeneeded = (e) => {
     e.target.result.createObjectStore("voices", { keyPath: "id" });
@@ -297,20 +301,25 @@
       const saved = e.target.result;
       voiceList.innerHTML = "";
 
-      // Default Miku entry
+      // Default Miku entry with PLAY button
       const mikuRow = document.createElement("div");
       mikuRow.className = "voice-item" + (activeVoiceId === "miku-default" ? " selected" : "");
-      mikuRow.innerHTML = `<span>Miku-01 (Default)</span><button class="hud-btn" onclick="selectVoice('miku-default')">USE</button>`;
+      mikuRow.innerHTML = `
+        <span>Miku-01 (Default)</span>
+        <div class="voice-actions">
+          <button class="hud-btn" onclick="playVoice('miku-default')">PLAY</button>
+          <button class="hud-btn" onclick="selectVoice('miku-default')">USE</button>
+        </div>`;
       voiceList.appendChild(mikuRow);
 
       saved.forEach((v) => {
+        voiceCache[v.id] = v;
         const row = document.createElement("div");
         row.className = "voice-item" + (activeVoiceId === v.id ? " selected" : "");
-        const url = URL.createObjectURL(v.blob);
         row.innerHTML = `
           <span>${v.name}</span>
           <div class="voice-actions">
-            <button class="hud-btn" onclick="new Audio('${url}').play()">PLAY</button>
+            <button class="hud-btn" onclick="playVoice('${v.id}')">PLAY</button>
             <button class="hud-btn" onclick="selectVoice('${v.id}')">USE</button>
             <button class="hud-btn" onclick="deleteVoice('${v.id}')">X</button>
           </div>`;
@@ -319,16 +328,68 @@
     };
   }
 
+  window.playVoice = (id) => {
+    if (currentAudio) { currentAudio.pause(); currentAudio = null; }
+    window.speechSynthesis.cancel();
+
+    if (id === "miku-default") {
+      const sample = "System online! All vocal circuits are tuned and ready, Master.";
+      setState("speaking", sample);
+      speak(sample);
+      return;
+    }
+
+    const v = voiceCache[id];
+    if (!v || !v.blob) {
+      setState("idle", "Could not load audio for that voice.");
+      return;
+    }
+
+    const url = URL.createObjectURL(v.blob);
+    currentAudio = new Audio(url);
+    setState("speaking", `Playing sample: ${v.name}`);
+    currentAudio.onended = () => {
+      URL.revokeObjectURL(url);
+      setState("idle", `Finished playing "${v.name}".`);
+    };
+    currentAudio.onerror = () => {
+      URL.revokeObjectURL(url);
+      setState("idle", `Playback error for "${v.name}".`);
+    };
+    currentAudio.play().catch((err) => {
+      URL.revokeObjectURL(url);
+      setState("idle", "Audio play blocked: " + err.message);
+    });
+  };
+
   window.selectVoice = (id) => { activeVoiceId = id; renderVoices(); };
   window.deleteVoice = (id) => {
     if (!db) return;
     const tx = db.transaction("voices", "readwrite");
     tx.objectStore("voices").delete(id);
+    delete voiceCache[id];
     if (activeVoiceId === id) activeVoiceId = "miku-default";
     tx.oncomplete = renderVoices;
   };
 
-  // In-app microphone recorder (fixed with codec detection & error handling)
+  // Upload audio file into Voice Vault
+  uploadBtn.onclick = () => fileInput.click();
+  fileInput.onchange = () => {
+    const file = fileInput.files[0];
+    if (!file || !db) return;
+    const name = voiceNameInput.value.trim() || file.name.replace(/\.[^/.]+$/, "");
+    const tx = db.transaction("voices", "readwrite");
+    tx.objectStore("voices").put({ id: "v-" + Date.now(), name, blob: file });
+    tx.oncomplete = () => {
+      voiceNameInput.value = "";
+      fileInput.value = "";
+      renderVoices();
+      setState("idle", `Uploaded voice "${name}"!`);
+    };
+    tx.onerror = (err) => setState("idle", "Upload save error: " + err.target.error);
+  };
+
+  // In-app microphone recorder
   let mediaRecorder = null;
   let audioChunks = [];
 
@@ -340,59 +401,5 @@
       "audio/ogg;codecs=opus"
     ];
     return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
-  }
-
-  recBtn.onclick = async () => {
-    try {
-      if (mediaRecorder && mediaRecorder.state === "recording") {
-        mediaRecorder.stop();
-        recBtn.textContent = "REC";
-        recBtn.classList.remove("active");
-        return;
-      }
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-        setState("idle", "Microphone API unavailable. Open over HTTPS.");
-        return;
-      }
-      if (!db) {
-        setState("idle", "Voice database still loading. Try again in a moment.");
-        return;
-      }
-
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mimeType = getSupportedMimeType();
-      mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
-      audioChunks = [];
-
-      mediaRecorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) audioChunks.push(e.data);
-      };
-
-      mediaRecorder.onstop = () => {
-        const finalType = mediaRecorder.mimeType || mimeType || "audio/webm";
-        const blob = new Blob(audioChunks, { type: finalType });
-        const name = voiceNameInput.value.trim() || `Voice ${new Date().toLocaleTimeString()}`;
-        const tx = db.transaction("voices", "readwrite");
-        tx.objectStore("voices").put({ id: "v-" + Date.now(), name, blob });
-        tx.oncomplete = () => {
-          voiceNameInput.value = "";
-          renderVoices();
-          setState("idle", `Saved voice "${name}"!`);
-        };
-        tx.onerror = (err) => setState("idle", "DB save error: " + err.target.error);
-        stream.getTracks().forEach((t) => t.stop());
-      };
-
-      mediaRecorder.start(250);
-      recBtn.textContent = "STOP";
-      recBtn.classList.add("active");
-      setState("listening", "Recording voice clip... click STOP to save.");
-    } catch (err) {
-      recBtn.textContent = "REC";
-      recBtn.classList.remove("active");
-      setState("idle", "Recording failed: " + err.message);
-    }
-  };
-</script>
 </body>
 </html>
