@@ -1,161 +1,3 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>MIKU-01 // JARVIS HUD</title>
-<style>
-  :root {
-    --miku: #39C5BB;
-    --miku-glow: rgba(57, 197, 187, 0.6);
-    --pink: #E12885;
-    --bg: #050a0c;
-  }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    background: radial-gradient(circle at center, #0a1b1f 0%, var(--bg) 70%);
-    color: var(--miku);
-    font-family: "Courier New", monospace;
-    height: 100vh;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-  }
-  .hud-header {
-    position: absolute; top: 18px; left: 24px; right: 24px;
-    display: flex; justify-content: space-between; align-items: center;
-    font-size: 13px; letter-spacing: 2px; gap: 12px;
-  }
-  .hud-btn {
-    background: rgba(57, 197, 187, 0.1);
-    border: 1px solid var(--miku); color: var(--miku);
-    padding: 6px 10px; font-family: inherit; font-size: 11px;
-    cursor: pointer; letter-spacing: 1px;
-  }
-  .hud-btn:hover { background: var(--miku); color: #050a0c; }
-  .hud-btn.active { border-color: var(--pink); color: var(--pink); }
-
-  .core {
-    position: relative; width: 280px; height: 280px;
-    display: flex; align-items: center; justify-content: center;
-    cursor: pointer; user-select: none;
-  }
-  .ring {
-    position: absolute; border-radius: 50%;
-    border: 2px solid transparent;
-    transition: border-color 0.3s, box-shadow 0.3s;
-  }
-  .r1 {
-    width: 270px; height: 270px;
-    border-top-color: var(--miku); border-bottom-color: var(--miku);
-    box-shadow: 0 0 18px var(--miku-glow);
-    animation: spin 10s linear infinite;
-  }
-  .r2 {
-    width: 220px; height: 220px;
-    border-left-color: var(--miku); border-right-color: var(--pink);
-    border-style: dashed;
-    animation: spin-rev 7s linear infinite;
-  }
-  .r3 {
-    width: 165px; height: 165px;
-    border: 3px solid var(--miku);
-    box-shadow: inset 0 0 25px var(--miku-glow), 0 0 25px var(--miku-glow);
-    display: flex; align-items: center; justify-content: center;
-    font-size: 26px; font-weight: bold; letter-spacing: 4px;
-  }
-  .core.listening .r3 {
-    border-color: var(--pink); color: #fff;
-    box-shadow: inset 0 0 35px rgba(225, 40, 133, 0.8), 0 0 35px rgba(225, 40, 133, 0.8);
-    animation: pulse 0.9s ease-in-out infinite;
-  }
-  .core.thinking .r1 { animation-duration: 1.5s; }
-  .core.thinking .r2 { animation-duration: 1s; }
-  .core.speaking .r3 { animation: pulse 0.45s ease-in-out infinite; }
-  @keyframes spin { 100% { transform: rotate(360deg); } }
-  @keyframes spin-rev { 100% { transform: rotate(-360deg); } }
-  @keyframes pulse { 50% { transform: scale(1.06); } }
-
-  .transcript {
-    margin-top: 28px; max-width: 680px; width: 90%;
-    text-align: center; font-size: 16px; line-height: 1.5;
-    min-height: 52px; color: #d6fffb;
-    text-shadow: 0 0 8px var(--miku-glow);
-  }
-  .hint { margin-top: 10px; font-size: 11px; opacity: 0.6; letter-spacing: 1px; }
-
-  .bar {
-    position: absolute; bottom: 22px; display: flex; gap: 8px;
-    width: 90%; max-width: 520px;
-  }
-  input {
-    flex: 1; background: rgba(57, 197, 187, 0.08);
-    border: 1px solid var(--miku); color: #fff;
-    padding: 10px 14px; font-family: inherit; outline: none;
-  }
-  button.send {
-    background: var(--miku); color: #050a0c; border: none;
-    padding: 10px 18px; font-family: inherit; font-weight: bold; cursor: pointer;
-  }
-
-  /* Voice Vault Panel */
-  .vault-toggle { position: absolute; bottom: 22px; left: 22px; }
-  .vault {
-    position: absolute; bottom: 64px; left: 22px; width: 340px; max-height: 360px;
-    background: rgba(5, 14, 18, 0.96); border: 1px solid var(--miku);
-    box-shadow: 0 0 20px var(--miku-glow); padding: 14px;
-    display: none; flex-direction: column; gap: 10px; overflow-y: auto;
-  }
-  .vault.open { display: flex; }
-  .vault h3 { font-size: 12px; letter-spacing: 2px; border-bottom: 1px solid rgba(57,197,187,0.3); padding-bottom: 6px; }
-  .rec-row { display: flex; gap: 6px; }
-  .rec-row input { padding: 6px 8px; font-size: 12px; }
-  .voice-item {
-    display: flex; justify-content: space-between; align-items: center;
-    padding: 6px 8px; border: 1px solid rgba(57,197,187,0.25); font-size: 12px; gap: 6px;
-  }
-  .voice-item.selected { border-color: var(--pink); background: rgba(225,40,133,0.12); }
-  .voice-actions { display: flex; gap: 4px; flex-shrink: 0; }
-</style>
-</head>
-<body>
-  <div class="hud-header">
-    <div>VOCAL-SYS // MIKU-01</div>
-    <div id="status">STATE: CONNECTING</div>
-    <div style="display:flex; gap:10px; align-items:center;">
-      <button class="hud-btn" id="locBtn">ENABLE LOCATION</button>
-      <div id="clock">00:00:00</div>
-    </div>
-  </div>
-
-  <div class="core" id="core" title="Click to talk">
-    <div class="ring r1"></div>
-    <div class="ring r2"></div>
-    <div class="ring r3">01</div>
-  </div>
-
-  <div class="transcript" id="transcript">Initializing neural link...</div>
-  <div class="hint">CLICK THE CORE OR PRESS SPACE TO SPEAK</div>
-
-  <button class="hud-btn vault-toggle" id="vaultBtn">VOICE VAULT</button>
-  <div class="vault" id="vault">
-    <h3>VOICE DATABASE</h3>
-    <div class="rec-row">
-      <input id="voiceName" type="text" placeholder="Voice name..." />
-      <button class="hud-btn" id="recBtn">REC</button>
-      <button class="hud-btn" id="uploadBtn">UPLOAD</button>
-      <input id="fileInput" type="file" accept="audio/*" style="display:none;" />
-    </div>
-    <div id="voiceList"></div>
-  </div>
-
-  <div class="bar">
-    <input id="textInput" type="text" placeholder="Ask about the weather or anything..." />
-    <button class="send" id="sendBtn">SEND</button>
-  </div>
-
 <script>
   const core = document.getElementById("core");
   const statusEl = document.getElementById("status");
@@ -173,22 +15,29 @@
 
   let activeVoiceId = "miku-default";
   let currentAudio = null;
-
-  if (window.speechSynthesis) {
-    window.speechSynthesis.getVoices();
-    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
-  }
-
-  setInterval(() => {
-    document.getElementById("clock").textContent = new Date().toLocaleTimeString();
-  }, 1000);
+  let db = null;
+  const voiceCache = {};
 
   function setState(state, text) {
-    core.className = "core " + state;
-    statusEl.textContent = "STATE: " + state.toUpperCase();
-    if (text) transcriptEl.textContent = text;
+    if (core) core.className = "core " + state;
+    if (statusEl) statusEl.textContent = "STATE: " + state.toUpperCase();
+    if (text && transcriptEl) transcriptEl.textContent = text;
   }
 
+  // Clock
+  setInterval(() => {
+    const clock = document.getElementById("clock");
+    if (clock) clock.textContent = new Date().toLocaleTimeString();
+  }, 1000);
+
+  // Voice Vault toggle (wired first so it always works)
+  if (vaultBtn && vault) {
+    vaultBtn.addEventListener("click", () => {
+      vault.classList.toggle("open");
+    });
+  }
+
+  // Speech Synthesis
   function speak(text) {
     if (!window.speechSynthesis) return;
     if (currentAudio) { currentAudio.pause(); currentAudio = null; }
@@ -205,58 +54,85 @@
     window.speechSynthesis.speak(utter);
   }
 
-  // WebSocket setup
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  const ws = new WebSocket(`${proto}://${location.host}/ws`);
-  ws.onmessage = (event) => {
-    const data = JSON.parse(event.data);
-    setState(data.state, data.text);
-    if (data.state === "speaking") speak(data.text);
-  };
-
-  function sendCommand(msg) {
-    if (!msg.trim() || ws.readyState !== WebSocket.OPEN) return;
-    transcriptEl.textContent = "> " + msg;
-    ws.send(JSON.stringify({ type: "chat", text: msg.trim() }));
-    textInput.value = "";
+  if (window.speechSynthesis) {
+    window.speechSynthesis.getVoices();
+    window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
   }
 
-  sendBtn.onclick = () => sendCommand(textInput.value);
-  textInput.onkeydown = (e) => { if (e.key === "Enter") sendCommand(textInput.value); };
+  // WebSocket setup (isolated in try/catch)
+  let ws = null;
+  try {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    ws = new WebSocket(`${proto}://${location.host}/ws`);
+    ws.onopen = () => setState("idle", "System online. Ready, Master.");
+    ws.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+      setState(data.state, data.text);
+      if (data.state === "speaking") speak(data.text);
+    };
+    ws.onerror = () => setState("idle", "WebSocket connection error. Check Render status.");
+    ws.onclose = () => setState("idle", "Connection closed.");
+  } catch (err) {
+    setState("idle", "WS error: " + err.message);
+  }
 
-  // Location permission button
-  locBtn.onclick = () => {
-    if (!navigator.geolocation) {
-      setState("idle", "Geolocation not supported in this browser.");
+  function sendCommand(msg) {
+    if (!msg.trim()) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      setState("idle", "Server not connected yet. Try again in a moment.");
       return;
     }
-    locBtn.textContent = "LOCATING...";
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        ws.send(JSON.stringify({
-          type: "location",
-          lat: pos.coords.latitude,
-          lon: pos.coords.longitude,
-        }));
-        locBtn.textContent = "LOCATION ON";
-        locBtn.classList.add("active");
-      },
-      (err) => {
-        locBtn.textContent = "ENABLE LOCATION";
-        setState("idle", "Location denied: " + err.message);
+    if (transcriptEl) transcriptEl.textContent = "> " + msg;
+    ws.send(JSON.stringify({ type: "chat", text: msg.trim() }));
+    if (textInput) textInput.value = "";
+  }
+
+  if (sendBtn && textInput) {
+    sendBtn.addEventListener("click", () => sendCommand(textInput.value));
+    textInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") sendCommand(textInput.value);
+    });
+  }
+
+  // Location button
+  if (locBtn) {
+    locBtn.addEventListener("click", () => {
+      if (!navigator.geolocation) {
+        setState("idle", "Geolocation not supported in this browser.");
+        return;
       }
-    );
-  };
+      locBtn.textContent = "LOCATING...";
+      navigator.geolocation.getCurrentPosition(
+        (pos) => {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({
+              type: "location",
+              lat: pos.coords.latitude,
+              lon: pos.coords.longitude,
+            }));
+          }
+          locBtn.textContent = "LOCATION ON";
+          locBtn.classList.add("active");
+        },
+        (err) => {
+          locBtn.textContent = "ENABLE LOCATION";
+          setState("idle", "Location denied: " + err.message);
+        }
+      );
+    });
+  }
 
   // Speech-to-Text
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   let recognition = null;
   if (SpeechRec) {
-    recognition = new SpeechRec();
-    recognition.lang = "en-US";
-    recognition.onstart = () => setState("listening", "Listening...");
-    recognition.onresult = (e) => sendCommand(e.results[0][0].transcript);
-    recognition.onerror = (e) => setState("idle", "Mic error: " + e.error);
+    try {
+      recognition = new SpeechRec();
+      recognition.lang = "en-US";
+      recognition.onstart = () => setState("listening", "Listening...");
+      recognition.onresult = (e) => sendCommand(e.results[0][0].transcript);
+      recognition.onerror = (e) => setState("idle", "Mic error: " + e.error);
+    } catch (_) {}
   }
 
   function startListening() {
@@ -264,11 +140,11 @@
       setState("idle", "Browser speech recognition unavailable. Use text box below.");
       return;
     }
-    window.speechSynthesis.cancel();
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
     recognition.start();
   }
 
-  core.onclick = startListening;
+  if (core) core.addEventListener("click", startListening);
   document.addEventListener("keydown", (e) => {
     if (e.code === "Space" && document.activeElement !== textInput && document.activeElement !== voiceNameInput) {
       e.preventDefault();
@@ -276,43 +152,25 @@
     }
   });
 
-  // --- Voice Vault (IndexedDB) ---
-  vaultBtn.onclick = () => vault.classList.toggle("open");
-
-  let db;
-  const voiceCache = {}; // stores blobs by id for clean playback
-  const req = indexedDB.open("MikuVoiceVault", 1);
-  req.onupgradeneeded = (e) => {
-    e.target.result.createObjectStore("voices", { keyPath: "id" });
-  };
-  req.onsuccess = (e) => {
-    db = e.target.result;
-    renderVoices();
-  };
-  req.onerror = (e) => {
-    setState("idle", "Voice DB error: " + e.target.error);
-  };
-
+  // IndexedDB Voice Vault
   function renderVoices() {
+    if (!voiceList) return;
+    voiceList.innerHTML = "";
+
+    const mikuRow = document.createElement("div");
+    mikuRow.className = "voice-item" + (activeVoiceId === "miku-default" ? " selected" : "");
+    mikuRow.innerHTML = `
+      <span>Miku-01 (Default)</span>
+      <div class="voice-actions">
+        <button class="hud-btn" onclick="playVoice('miku-default')">PLAY</button>
+        <button class="hud-btn" onclick="selectVoice('miku-default')">USE</button>
+      </div>`;
+    voiceList.appendChild(mikuRow);
+
     if (!db) return;
     const tx = db.transaction("voices", "readonly");
-    const store = tx.objectStore("voices");
-    store.getAll().onsuccess = (e) => {
-      const saved = e.target.result;
-      voiceList.innerHTML = "";
-
-      // Default Miku entry with PLAY button
-      const mikuRow = document.createElement("div");
-      mikuRow.className = "voice-item" + (activeVoiceId === "miku-default" ? " selected" : "");
-      mikuRow.innerHTML = `
-        <span>Miku-01 (Default)</span>
-        <div class="voice-actions">
-          <button class="hud-btn" onclick="playVoice('miku-default')">PLAY</button>
-          <button class="hud-btn" onclick="selectVoice('miku-default')">USE</button>
-        </div>`;
-      voiceList.appendChild(mikuRow);
-
-      saved.forEach((v) => {
+    tx.objectStore("voices").getAll().onsuccess = (e) => {
+      e.target.result.forEach((v) => {
         voiceCache[v.id] = v;
         const row = document.createElement("div");
         row.className = "voice-item" + (activeVoiceId === v.id ? " selected" : "");
@@ -328,38 +186,33 @@
     };
   }
 
+  renderVoices();
+
+  try {
+    const req = indexedDB.open("MikuVoiceVault", 1);
+    req.onupgradeneeded = (e) => e.target.result.createObjectStore("voices", { keyPath: "id" });
+    req.onsuccess = (e) => { db = e.target.result; renderVoices(); };
+    req.onerror = (e) => setState("idle", "Voice DB error: " + e.target.error);
+  } catch (err) {
+    setState("idle", "IndexedDB unavailable: " + err.message);
+  }
+
   window.playVoice = (id) => {
     if (currentAudio) { currentAudio.pause(); currentAudio = null; }
-    window.speechSynthesis.cancel();
-
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
     if (id === "miku-default") {
       const sample = "System online! All vocal circuits are tuned and ready, Master.";
       setState("speaking", sample);
       speak(sample);
       return;
     }
-
     const v = voiceCache[id];
-    if (!v || !v.blob) {
-      setState("idle", "Could not load audio for that voice.");
-      return;
-    }
-
+    if (!v || !v.blob) return setState("idle", "Could not load audio for that voice.");
     const url = URL.createObjectURL(v.blob);
     currentAudio = new Audio(url);
     setState("speaking", `Playing sample: ${v.name}`);
-    currentAudio.onended = () => {
-      URL.revokeObjectURL(url);
-      setState("idle", `Finished playing "${v.name}".`);
-    };
-    currentAudio.onerror = () => {
-      URL.revokeObjectURL(url);
-      setState("idle", `Playback error for "${v.name}".`);
-    };
-    currentAudio.play().catch((err) => {
-      URL.revokeObjectURL(url);
-      setState("idle", "Audio play blocked: " + err.message);
-    });
+    currentAudio.onended = () => { URL.revokeObjectURL(url); setState("idle", `Finished "${v.name}".`); };
+    currentAudio.play().catch((err) => { URL.revokeObjectURL(url); setState("idle", "Play error: " + err.message); });
   };
 
   window.selectVoice = (id) => { activeVoiceId = id; renderVoices(); };
@@ -372,34 +225,72 @@
     tx.oncomplete = renderVoices;
   };
 
-  // Upload audio file into Voice Vault
-  uploadBtn.onclick = () => fileInput.click();
-  fileInput.onchange = () => {
-    const file = fileInput.files[0];
-    if (!file || !db) return;
-    const name = voiceNameInput.value.trim() || file.name.replace(/\.[^/.]+$/, "");
-    const tx = db.transaction("voices", "readwrite");
-    tx.objectStore("voices").put({ id: "v-" + Date.now(), name, blob: file });
-    tx.oncomplete = () => {
-      voiceNameInput.value = "";
-      fileInput.value = "";
-      renderVoices();
-      setState("idle", `Uploaded voice "${name}"!`);
-    };
-    tx.onerror = (err) => setState("idle", "Upload save error: " + err.target.error);
-  };
+  // Upload button
+  if (uploadBtn && fileInput) {
+    uploadBtn.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files[0];
+      if (!file || !db) return;
+      const name = (voiceNameInput && voiceNameInput.value.trim()) || file.name.replace(/\.[^/.]+$/, "");
+      const tx = db.transaction("voices", "readwrite");
+      tx.objectStore("voices").put({ id: "v-" + Date.now(), name, blob: file });
+      tx.oncomplete = () => {
+        if (voiceNameInput) voiceNameInput.value = "";
+        fileInput.value = "";
+        renderVoices();
+        setState("idle", `Uploaded voice "${name}"!`);
+      };
+    });
+  }
 
-  // In-app microphone recorder
+  // Record button
   let mediaRecorder = null;
   let audioChunks = [];
-
   function getSupportedMimeType() {
-    const types = [
-      "audio/webm;codecs=opus",
-      "audio/webm",
-      "audio/mp4",
-      "audio/ogg;codecs=opus"
-    ];
+    const types = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"];
     return types.find((t) => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
-</body>
+  }
+
+  if (recBtn) {
+    recBtn.addEventListener("click", async () => {
+      try {
+        if (mediaRecorder && mediaRecorder.state === "recording") {
+          mediaRecorder.stop();
+          recBtn.textContent = "REC";
+          recBtn.classList.remove("active");
+          return;
+        }
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          return setState("idle", "Microphone API unavailable. Open over HTTPS.");
+        }
+        if (!db) return setState("idle", "Voice database still loading.");
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = getSupportedMimeType();
+        mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        audioChunks = [];
+        mediaRecorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) audioChunks.push(e.data); };
+        mediaRecorder.onstop = () => {
+          const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || mimeType || "audio/webm" });
+          const name = (voiceNameInput && voiceNameInput.value.trim()) || `Voice ${new Date().toLocaleTimeString()}`;
+          const tx = db.transaction("voices", "readwrite");
+          tx.objectStore("voices").put({ id: "v-" + Date.now(), name, blob });
+          tx.oncomplete = () => {
+            if (voiceNameInput) voiceNameInput.value = "";
+            renderVoices();
+            setState("idle", `Saved voice "${name}"!`);
+          };
+          stream.getTracks().forEach((t) => t.stop());
+        };
+        mediaRecorder.start(250);
+        recBtn.textContent = "STOP";
+        recBtn.classList.add("active");
+        setState("listening", "Recording voice clip... click STOP to save.");
+      } catch (err) {
+        recBtn.textContent = "REC";
+        recBtn.classList.remove("active");
+        setState("idle", "Recording failed: " + err.message);
+      }
+    });
+  }
+</script>
 </html>
