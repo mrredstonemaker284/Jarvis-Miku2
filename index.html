@@ -217,7 +217,7 @@
   try {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/ws`);
-    ws.onopen = () => setState("idle", "System online. Ready, Master.");
+    ws.onopen = () => setState("idle", "System online. Ready, Sire.");
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
       setState(data.state, data.text);
@@ -351,7 +351,7 @@
     if (currentAudio) { currentAudio.pause(); currentAudio = null; }
     if (window.speechSynthesis) window.speechSynthesis.cancel();
     if (id === "miku-default") {
-      const sample = "System online! All vocal circuits are tuned and ready, Master.";
+      const sample = "System online! All vocal circuits are tuned and ready, Sire.";
       setState("speaking", sample);
       speak(sample);
       return;
@@ -441,5 +441,7 @@
     });
   }
 </script>
+</body>
+</html>
 </body>
 </html>
