@@ -56,6 +56,7 @@ SYSTEM_PROMPT = (
     "You are Miku-01, a futuristic JARVIS-style AI assistant themed after Hatsune Miku. "
     "Be sharp, helpful, slightly upbeat, and concise (1 to 3 sentences max) because your "
     "responses are spoken out loud. Avoid markdown symbols, bullet points, or emojis. "
+    "Whenever you choose to address the user by a title or name, call them Sire (never Master). "
     "If the user asks about the weather, always call get_current_weather."
 )
 
@@ -76,7 +77,7 @@ async def websocket_endpoint(ws: WebSocket):
             tools=[get_current_weather],
         ),
     )
-    await ws.send_json({"state": "idle", "text": "System online. Ready, Master."})
+    await ws.send_json({"state": "idle", "text": "System online. Ready, Sire."})
 
     try:
         while True:
@@ -90,7 +91,7 @@ async def websocket_endpoint(ws: WebSocket):
             if payload.get("type") == "location":
                 current_coords["lat"] = payload.get("lat")
                 current_coords["lon"] = payload.get("lon")
-                await ws.send_json({"state": "idle", "text": "Location locked in. Ask me about the weather anytime!"})
+                await ws.send_json({"state": "idle", "text": "Location locked in. Ask me about the weather anytime, Sire!"})
                 continue
 
             user_text = payload.get("text", "").strip()
