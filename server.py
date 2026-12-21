@@ -12,6 +12,9 @@ client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 # Stores latest GPS coordinates per active connection
 current_coords = {"lat": None, "lon": None}
 
+# Fallback coordinates for Richmond, KY
+DEFAULT_COORDS = {"lat": 37.7479, "lon": -84.2947}
+
 WMO_CODES = {
     0: "clear skies",
     1: "mainly clear",
@@ -29,11 +32,10 @@ WMO_CODES = {
 }
 
 
-def get_current_weather() -> str:
+async def get_current_weather() -> str:
     """Fetches the current live weather for the user's shared browser location."""
-    lat, lon = current_coords["lat"], current_coords["lon"]
-    if lat is None or lon is None:
-        return "Location permission has not been granted yet. Ask the user to click Enable Location in the HUD."
+    lat = current_coords["lat"] if current_coords["lat"] is not None else DEFAULT_COORDS["lat"]
+    lon = current_coords["lon"] if current_coords["lon"] is not None else DEFAULT_COORDS["lon"]
     try:
         url = (
             f"https://api.open-meteo.com/v1/forecast"
@@ -41,15 +43,18 @@ def get_current_weather() -> str:
             f"&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m"
             f"&temperature_unit=fahrenheit&wind_speed_unit=mph"
         )
-        r = httpx.get(url, timeout=8.0)
-        data = r.json()["current"]
+        async with httpx.AsyncClient(timeout=10.0) as http_client:
+            r = await http_client.get(url)
+            r.raise_for_status()
+            data = r.json()["current"]
         cond = WMO_CODES.get(data["weather_code"], "mixed conditions")
         return (
             f"Current weather: {data['temperature_2m']}°F, {cond}, "
             f"humidity {data['relative_humidity_2m']}%, wind {data['wind_speed_10m']} mph."
         )
     except Exception as e:
-        return f"Could not fetch weather right now: {e}"
+        print(f"WEATHER ERROR: {repr(e)}")
+        return f"Weather tool failed with exact error: {repr(e)}"
 
 
 SYSTEM_PROMPT = (
@@ -91,7 +96,9 @@ async def websocket_endpoint(ws: WebSocket):
             if payload.get("type") == "location":
                 current_coords["lat"] = payload.get("lat")
                 current_coords["lon"] = payload.get("lon")
-                await ws.send_json({"state": "idle", "text": "Location locked in. Ask me about the weather anytime, Sire!"})
+                await ws.send_json(
+                    {"state": "idle", "text": "Location locked in. Ask me about the weather anytime, Sire!"}
+                )
                 continue
 
             user_text = payload.get("text", "").strip()
