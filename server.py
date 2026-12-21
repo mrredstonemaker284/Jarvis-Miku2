@@ -1,5 +1,7 @@
 import os
+import re
 import json
+from datetime import datetime
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
@@ -32,8 +34,8 @@ WMO_CODES = {
 }
 
 
-async def get_current_weather() -> str:
-    """Fetches the current live weather for the user's shared browser location."""
+def get_current_weather() -> str:
+    """Synchronous weather fetch so it works reliably with google-genai."""
     lat = current_coords["lat"] if current_coords["lat"] is not None else DEFAULT_COORDS["lat"]
     lon = current_coords["lon"] if current_coords["lon"] is not None else DEFAULT_COORDS["lon"]
     try:
@@ -43,26 +45,65 @@ async def get_current_weather() -> str:
             f"&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m"
             f"&temperature_unit=fahrenheit&wind_speed_unit=mph"
         )
-        async with httpx.AsyncClient(timeout=10.0) as http_client:
-            r = await http_client.get(url)
+        with httpx.Client(timeout=10.0) as http_client:
+            r = http_client.get(url)
             r.raise_for_status()
             data = r.json()["current"]
         cond = WMO_CODES.get(data["weather_code"], "mixed conditions")
         return (
-            f"Current weather: {data['temperature_2m']}°F, {cond}, "
-            f"humidity {data['relative_humidity_2m']}%, wind {data['wind_speed_10m']} mph."
+            f"{data['temperature_2m']}°F, {cond}, "
+            f"humidity {data['relative_humidity_2m']}%, wind {data['wind_speed_10m']} mph"
         )
     except Exception as e:
         print(f"WEATHER ERROR: {repr(e)}")
-        return f"Weather tool failed with exact error: {repr(e)}"
+        return f"Weather lookup failed: {repr(e)}"
+
+
+def analyze_intent(raw_text: str) -> tuple[str, str]:
+    """
+    Zero-credit middle-man checkpoint.
+    Detects intent locally and rewrites the prompt into a minimal, accurate command
+    so the Gemini API uses the fewest possible tokens.
+    """
+    text = raw_text.strip()
+    lower = text.lower()
+
+    # 1. Strip conversational filler words to save tokens
+    filler_patterns = [
+        r"\b(hey|hi|hello|yo)\s+miku(-01)?[,!\s]*",
+        r"\b(can|could|would)\s+you\s+(please\s+)?(tell\s+me|check|give\s+me|let\s+me\s+know)\s+",
+        r"\b(please|um|uh|like|actually|just|kind\s+of|sort\s+of)\b",
+    ]
+    cleaned = text
+    for pat in filler_patterns:
+        cleaned = re.sub(pat, " ", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ,.!?")
+
+    # 2. Weather intent (fetches weather directly = 1 API call instead of 2)
+    if re.search(r"\b(weather|temperature|temp|forecast|rain|snow|humid|wind|outside)\b", lower):
+        live_weather = get_current_weather()
+        return (
+            "weather",
+            f"Report this live weather briefly in character: {live_weather}",
+        )
+
+    # 3. Time/Date intent
+    if re.search(r"\b(what\s+time|current\s+time|what\s+day|today's\s+date)\b", lower):
+        now_str = datetime.now().strftime("%A, %B %d, %Y, %I:%M %p")
+        return (
+            "time",
+            f"State the current time briefly in character: {now_str}",
+        )
+
+    # 4. General direct command (trimmed to minimum tokens)
+    return ("general", cleaned if cleaned else text)
 
 
 SYSTEM_PROMPT = (
     "You are Miku-01, a futuristic JARVIS-style AI assistant themed after Hatsune Miku. "
     "Be sharp, helpful, slightly upbeat, and concise (1 to 3 sentences max) because your "
     "responses are spoken out loud. Avoid markdown symbols, bullet points, or emojis. "
-    "Whenever you choose to address the user by a title or name, call them Sire (never Master). "
-    "If the user asks about the weather, always call get_current_weather."
+    "Whenever you choose to address the user by a title or name, call them Sire (never Master)."
 )
 
 
@@ -79,7 +120,6 @@ async def websocket_endpoint(ws: WebSocket):
         config=types.GenerateContentConfig(
             system_instruction=SYSTEM_PROMPT,
             temperature=0.7,
-            tools=[get_current_weather],
         ),
     )
     await ws.send_json({"state": "idle", "text": "System online. Ready, Sire."})
@@ -106,7 +146,12 @@ async def websocket_endpoint(ws: WebSocket):
                 continue
 
             await ws.send_json({"state": "thinking", "text": "Processing..."})
-            response = chat.send_message(user_text)
+
+            # Middle-man intent checkpoint (0 extra API tokens)
+            intent, optimized_prompt = analyze_intent(user_text)
+            print(f"[INTENT={intent}] {user_text!r} -> {optimized_prompt!r}")
+
+            response = chat.send_message(optimized_prompt)
             reply = response.text.strip()
             await ws.send_json({"state": "speaking", "text": reply})
     except WebSocketDisconnect:
