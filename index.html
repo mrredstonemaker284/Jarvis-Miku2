@@ -102,13 +102,17 @@
 
   .vault-toggle { position: absolute; bottom: 22px; left: 22px; }
   .vault {
-    position: absolute; bottom: 64px; left: 22px; width: 340px; max-height: 360px;
-    background: rgba(5, 14, 18, 0.96); border: 1px solid var(--miku);
+    position: absolute; bottom: 64px; left: 22px; width: 340px; max-width: calc(100vw - 44px);
+    max-height: 360px; background: rgba(5, 14, 18, 0.96); border: 1px solid var(--miku);
     box-shadow: 0 0 20px var(--miku-glow); padding: 14px;
     display: none; flex-direction: column; gap: 10px; overflow-y: auto;
   }
   .vault.open { display: flex; }
   .vault h3 { font-size: 12px; letter-spacing: 2px; border-bottom: 1px solid rgba(57,197,187,0.3); padding-bottom: 6px; }
+  .vault-note {
+    font-size: 10px; line-height: 1.4; color: #9beae4; opacity: 0.85;
+    border-left: 2px solid var(--pink); padding-left: 8px;
+  }
   .rec-row { display: flex; gap: 6px; }
   .rec-row input { padding: 6px 8px; font-size: 12px; }
   .voice-item {
@@ -141,6 +145,9 @@
   <button class="hud-btn vault-toggle" id="vaultBtn">VOICE VAULT</button>
   <div class="vault" id="vault">
     <h3>VOICE DATABASE</h3>
+    <div class="vault-note">
+      Note: Recorded/uploaded clips play back directly with PLAY. Browser speech synthesis cannot clone saved audio into live replies without an external TTS/cloning API—USE switches the active pitch/rate preset.
+    </div>
     <div class="rec-row">
       <input id="voiceName" type="text" placeholder="Voice name..." />
       <button class="hud-btn" id="recBtn">REC</button>
@@ -173,6 +180,7 @@
   let activeVoiceId = "miku-default";
   let currentAudio = null;
   let db = null;
+  let pendingLocation = null;
   const voiceCache = {};
 
   function setState(state, text) {
@@ -217,7 +225,22 @@
   try {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/ws`);
-    ws.onopen = () => setState("idle", "System online. Ready, Sire.");
+    ws.onopen = () => {
+      setState("idle", "System online. Ready, Sire.");
+      // If user clicked ENABLE LOCATION before the socket opened, send it now
+      if (pendingLocation) {
+        ws.send(JSON.stringify({
+          type: "location",
+          lat: pendingLocation.lat,
+          lon: pendingLocation.lon,
+        }));
+        pendingLocation = null;
+        if (locBtn) {
+          locBtn.textContent = "LOCATION ON";
+          locBtn.classList.add("active");
+        }
+      }
+    };
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data);
       setState(data.state, data.text);
@@ -247,6 +270,7 @@
     });
   }
 
+  // Fix 2: Check ws.readyState before marking LOCATION ON
   if (locBtn) {
     locBtn.addEventListener("click", () => {
       if (!navigator.geolocation) {
@@ -256,18 +280,26 @@
       locBtn.textContent = "LOCATING...";
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          const coords = { lat: pos.coords.latitude, lon: pos.coords.longitude };
           if (ws && ws.readyState === WebSocket.OPEN) {
             ws.send(JSON.stringify({
               type: "location",
-              lat: pos.coords.latitude,
-              lon: pos.coords.longitude,
+              lat: coords.lat,
+              lon: coords.lon,
             }));
+            pendingLocation = null;
+            locBtn.textContent = "LOCATION ON";
+            locBtn.classList.add("active");
+          } else {
+            pendingLocation = coords;
+            locBtn.textContent = "LOCATION PENDING";
+            locBtn.classList.remove("active");
+            setState("idle", "WebSocket isn't connected yet. Location queued and will send automatically once connected, Sire.");
           }
-          locBtn.textContent = "LOCATION ON";
-          locBtn.classList.add("active");
         },
         (err) => {
           locBtn.textContent = "ENABLE LOCATION";
+          locBtn.classList.remove("active");
           setState("idle", "Location denied: " + err.message);
         }
       );
@@ -324,13 +356,20 @@
         voiceCache[v.id] = v;
         const row = document.createElement("div");
         row.className = "voice-item" + (activeVoiceId === v.id ? " selected" : "");
-        row.innerHTML = `
-          <span>${v.name}</span>
-          <div class="voice-actions">
-            <button class="hud-btn" onclick="playVoice('${v.id}')">PLAY</button>
-            <button class="hud-btn" onclick="selectVoice('${v.id}')">USE</button>
-            <button class="hud-btn" onclick="deleteVoice('${v.id}')">X</button>
-          </div>`;
+
+        const nameSpan = document.createElement("span");
+        nameSpan.textContent = v.name;
+
+        const actions = document.createElement("div");
+        actions.className = "voice-actions";
+        actions.innerHTML = `
+          <button class="hud-btn" onclick="playVoice('${v.id}')">PLAY</button>
+          <button class="hud-btn" onclick="selectVoice('${v.id}')">USE</button>
+          <button class="hud-btn" onclick="deleteVoice('${v.id}')">X</button>
+        `;
+
+        row.appendChild(nameSpan);
+        row.appendChild(actions);
         voiceList.appendChild(row);
       });
     };
@@ -362,10 +401,26 @@
     currentAudio = new Audio(url);
     setState("speaking", `Playing sample: ${v.name}`);
     currentAudio.onended = () => { URL.revokeObjectURL(url); setState("idle", `Finished "${v.name}".`); };
+    currentAudio.onerror = () => { URL.revokeObjectURL(url); setState("idle", `Playback error for "${v.name}".`); };
     currentAudio.play().catch((err) => { URL.revokeObjectURL(url); setState("idle", "Play error: " + err.message); });
   };
 
-  window.selectVoice = (id) => { activeVoiceId = id; renderVoices(); };
+  // Fix 1: Clarify what USE does on saved/uploaded voices
+  window.selectVoice = (id) => {
+    activeVoiceId = id;
+    renderVoices();
+    if (id === "miku-default") {
+      setState("idle", "Switched to Miku-01 (Default) bright preset.");
+    } else {
+      const v = voiceCache[id];
+      const name = v ? v.name : "custom voice";
+      setState(
+        "idle",
+        `Selected "${name}" preset (standard pitch/rate). Live replies still use browser speech synthesis unless an external voice-cloning API is connected.`
+      );
+    }
+  };
+
   window.deleteVoice = (id) => {
     if (!db) return;
     const tx = db.transaction("voices", "readwrite");
@@ -401,6 +456,7 @@
 
   if (recBtn) {
     recBtn.addEventListener("click", async () => {
+      let stream = null;
       try {
         if (mediaRecorder && mediaRecorder.state === "recording") {
           mediaRecorder.stop();
@@ -412,7 +468,7 @@
           return setState("idle", "Microphone API unavailable. Open over HTTPS.");
         }
         if (!db) return setState("idle", "Voice database still loading.");
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         const mimeType = getSupportedMimeType();
         mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
         audioChunks = [];
@@ -434,6 +490,7 @@
         recBtn.classList.add("active");
         setState("listening", "Recording voice clip... click STOP to save.");
       } catch (err) {
+        if (stream) stream.getTracks().forEach((t) => t.stop());
         recBtn.textContent = "REC";
         recBtn.classList.remove("active");
         setState("idle", "Recording failed: " + err.message);
@@ -441,7 +498,5 @@
     });
   }
 </script>
-</body>
-</html>
 </body>
 </html>
